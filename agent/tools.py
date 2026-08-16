@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from llm.base import ToolSpec
+from memory.persona_manager import PersonaManager
 
 _ALLOWED_EXPRESSION_CHARS = set("0123456789+-*/(). \t")
 
@@ -110,3 +111,85 @@ def build_default_registry() -> ToolRegistry:
     )
 
     return registry
+
+
+def build_persona_tools(personas: PersonaManager) -> list[Tool]:
+    """Tools that let the model manage personas as part of conversation -
+    e.g. the user says "be a sarcastic pirate named Jack" and the model
+    calls create_persona instead of just play-acting it in text.
+    """
+
+    def _list_personas(arguments: dict[str, Any]) -> str:
+        all_personas = personas.list_personas()
+        if not all_personas:
+            return "No personas exist yet."
+        return "; ".join(
+            f"{p.name}{' (active)' if p.is_active else ''}: {p.description}" for p in all_personas
+        )
+
+    def _switch_persona(arguments: dict[str, Any]) -> str:
+        name = arguments.get("name")
+        if not name or not isinstance(name, str):
+            raise ToolError("switch_persona requires a string 'name' argument.")
+        persona = personas.get_persona_by_name(name)
+        if persona is None:
+            raise ToolError(f"No persona named '{name}'. Use list_personas to see available ones.")
+        personas.set_active_persona(persona.id)
+        return f"Switched to persona '{persona.name}'."
+
+    def _create_persona(arguments: dict[str, Any]) -> str:
+        name = arguments.get("name")
+        description = arguments.get("description")
+        if not name or not isinstance(name, str):
+            raise ToolError("create_persona requires a string 'name' argument.")
+        if not description or not isinstance(description, str):
+            raise ToolError("create_persona requires a string 'description' argument.")
+        try:
+            persona = personas.create_persona(name, description, activate=True)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        return f"Created and switched to new persona '{persona.name}'."
+
+    return [
+        Tool(
+            spec=ToolSpec(
+                name="list_personas",
+                description="List every persona/character available, and which one is active.",
+                parameters={"type": "object", "properties": {}, "required": []},
+            ),
+            handler=_list_personas,
+        ),
+        Tool(
+            spec=ToolSpec(
+                name="switch_persona",
+                description="Switch the active persona/character to an existing one by name.",
+                parameters={
+                    "type": "object",
+                    "properties": {"name": {"type": "string", "description": "Existing persona's name."}},
+                    "required": ["name"],
+                },
+            ),
+            handler=_switch_persona,
+        ),
+        Tool(
+            spec=ToolSpec(
+                name="create_persona",
+                description=(
+                    "Create a brand new persona/character with a name and a description of "
+                    "how it talks and behaves, then switch to it."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "Persona's name."},
+                        "description": {
+                            "type": "string",
+                            "description": "How this persona should talk, act, and what it's like.",
+                        },
+                    },
+                    "required": ["name", "description"],
+                },
+            ),
+            handler=_create_persona,
+        ),
+    ]

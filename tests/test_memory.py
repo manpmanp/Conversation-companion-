@@ -20,6 +20,13 @@ def test_save_and_get_memory(manager):
     assert fetched.category == "explicit"
 
 
+def test_save_memory_is_idempotent_for_identical_content(manager):
+    first = manager.save_memory("User loves hiking.", category="explicit")
+    second = manager.save_memory("User loves hiking.", category="explicit")
+    assert first.id == second.id
+    assert len(manager.list_memories()) == 1
+
+
 def test_save_memory_rejects_empty_content(manager):
     with pytest.raises(ValueError):
         manager.save_memory("   ")

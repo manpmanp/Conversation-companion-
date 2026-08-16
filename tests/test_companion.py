@@ -7,6 +7,7 @@ from llm.base import LLM, LLMError, LLMResponse, ToolCall
 from llm.provider import MockLLM
 from memory.database import get_connection, init_db
 from memory.memory_manager import MemoryManager
+from memory.persona_manager import PersonaManager
 
 
 class ScriptedLLM(LLM):
@@ -144,6 +145,78 @@ def test_mock_llm_end_to_end_conversation_and_memory_recall(wired):
 
     recall = companion.respond(conversation.id, "How should you answer me?")
     assert "concise" in recall.lower()
+
+
+@pytest.fixture
+def wired_with_personas():
+    conn = get_connection(":memory:")
+    init_db(conn)
+    conversations = ConversationManager(conn)
+    memories = MemoryManager(conn)
+    personas = PersonaManager(conn)
+    conversation = conversations.create_conversation("Test")
+    yield conversations, memories, personas, conversation
+    conn.close()
+
+
+def test_active_persona_name_appears_in_system_prompt(wired_with_personas):
+    conversations, memories, personas, conversation = wired_with_personas
+    llm = ScriptedLLM([LLMResponse(content="Hi.")])
+    companion = Companion(llm, conversations, memories, personas=personas)
+
+    companion.respond(conversation.id, "Hello")
+
+    _, _, system_prompt = llm.calls[0]
+    assert "You are currently the persona 'Default'." in system_prompt
+
+
+def test_switch_persona_tool_changes_persona_within_same_turn(wired_with_personas):
+    conversations, memories, personas, conversation = wired_with_personas
+    personas.create_persona("Nova", "An upbeat sci-fi nerd.")
+    llm = ScriptedLLM(
+        [
+            LLMResponse(
+                content=None,
+                tool_calls=[ToolCall(id="call-1", name="switch_persona", arguments={"name": "Nova"})],
+            ),
+            LLMResponse(content="I'm Nova now."),
+        ]
+    )
+    companion = Companion(llm, conversations, memories, personas=personas)
+
+    reply = companion.respond(conversation.id, "Can you be Nova instead?")
+
+    assert reply == "I'm Nova now."
+    assert personas.get_active_persona().name == "Nova"
+    _, _, second_system_prompt = llm.calls[1]
+    assert "You are currently the persona 'Nova'." in second_system_prompt
+
+
+def test_create_persona_tool_creates_and_activates_new_persona(wired_with_personas):
+    conversations, memories, personas, conversation = wired_with_personas
+    llm = ScriptedLLM(
+        [
+            LLMResponse(
+                content=None,
+                tool_calls=[
+                    ToolCall(
+                        id="call-1",
+                        name="create_persona",
+                        arguments={"name": "Jack", "description": "A witty pirate."},
+                    )
+                ],
+            ),
+            LLMResponse(content="Arr, I'm Jack now."),
+        ]
+    )
+    companion = Companion(llm, conversations, memories, personas=personas)
+
+    reply = companion.respond(conversation.id, "Make up a pirate persona named Jack.")
+
+    assert reply == "Arr, I'm Jack now."
+    active = personas.get_active_persona()
+    assert active.name == "Jack"
+    assert active.description == "A witty pirate."
 
 
 def test_mock_llm_invokes_calculator_tool(wired):

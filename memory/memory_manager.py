@@ -60,6 +60,13 @@ class MemoryManager:
         content = content.strip()
         if not content:
             raise ValueError("Memory content must not be empty.")
+
+        existing = self._conn.execute(
+            "SELECT * FROM memories WHERE content = ? AND category = ?", (content, category)
+        ).fetchone()
+        if existing is not None:
+            return _row_to_memory(existing)
+
         now = _now()
         cursor = self._conn.execute(
             "INSERT INTO memories (content, category, created_at, updated_at) "

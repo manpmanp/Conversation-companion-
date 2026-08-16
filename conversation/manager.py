@@ -82,6 +82,13 @@ class ConversationManager:
         ).fetchall()
         return [_row_to_conversation(row) for row in rows]
 
+    def get_or_create_current(self, default_title: str = "General") -> Conversation:
+        """The most recently updated conversation, or a fresh one if none exist yet."""
+        existing = self.list_conversations()
+        if existing:
+            return existing[0]
+        return self.create_conversation(default_title)
+
     def add_message(self, conversation_id: int, role: str, content: str) -> Message:
         if role not in VALID_ROLES:
             raise ValueError(f"Invalid role '{role}'. Must be one of {sorted(VALID_ROLES)}.")

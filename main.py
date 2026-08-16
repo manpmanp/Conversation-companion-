@@ -40,13 +40,6 @@ def _print_banner(conversation: Conversation) -> None:
     print("Type /help to see available commands.\n")
 
 
-def _get_or_create_current_conversation(conversations: ConversationManager) -> Conversation:
-    existing = conversations.list_conversations()
-    if existing:
-        return existing[0]  # most recently updated
-    return conversations.create_conversation("General")
-
-
 def _handle_command(
     command: str,
     args: str,
@@ -135,7 +128,7 @@ def run() -> int:
     memories = MemoryManager(conn)
     companion = Companion(llm, conversations, memories)
 
-    current = _get_or_create_current_conversation(conversations)
+    current = conversations.get_or_create_current("General")
     _print_banner(current)
 
     while True:
